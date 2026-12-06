@@ -1,2 +1,370 @@
-getgenv().scriptkey="" -- get your key at zekehub.com
-loadstring(game:HttpGet("https://zekehub.com/scripts/AdoptMe/MassFarm.lua"))()
+-- Adopt Me · Xmas 2026 — Rayfield / Delta
+-- Reejecutable: descarga la instancia anterior antes de montar otra
+
+if getgenv().AdoptXmas and getgenv().AdoptXmas.UI then
+    pcall(function() getgenv().AdoptXmas.UI:Destroy() end)
+end
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+
+local S = {
+    collect = false,
+    claim = false,
+    esp = false,
+    antiAfk = false,
+    stealth = true,
+    radius = 140,
+    patterns = { "gingerbread", "candy", "present", "gift", "snowflake", "coin", "cash", "star", "advent", "ornament" },
+    hl = {},
+    cd = {},
+    conns = {},
+}
+getgenv().AdoptXmas = { UI = Rayfield, State = S }
+
+local function hrp()
+    local c = LP.Character
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function hum()
+    local c = LP.Character
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function matches(name)
+    name = name:lower()
+    for _, p in ipairs(S.patterns) do
+        if p ~= "" and name:find(p, 1, true) then return true end
+    end
+    return false
+end
+
+local function jitter()
+    task.wait(S.stealth and (0.18 + math.random() * 0.3) or (0.06 + math.random() * 0.1))
+end
+
+local function collectParts()
+    local out, h = {}, hrp()
+    if not h then return out end
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("BasePart") and d.Transparency < 1 and not d:IsDescendantOf(LP.Character) then
+            local dist = (d.Position - h.Position).Magnitude
+            if dist <= S.radius and matches(d.Name) then
+                table.insert(out, { part = d, dist = dist })
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.dist < b.dist end)
+    return out
+end
+
+local function walkTo(pos)
+    local h, hu = hrp(), hum()
+    if not h or not hu then return end
+    hu:MoveTo(pos)
+    local t = 0
+    while t < 3 do
+        if not hrp() then return end
+        if (hrp().Position - pos).Magnitude < 7 then return end
+        task.wait(0.1)
+        t += 0.1
+    end
+end
+
+local function touch(part)
+    local h = hrp()
+    if not h then return end
+    local prompt = part:FindFirstChildOfClass("ProximityPrompt")
+        or part.Parent and part.Parent:FindFirstChildOfClass("ProximityPrompt")
+    if prompt and fireproximityprompt then
+        pcall(fireproximityprompt, prompt)
+        return
+    end
+    local cd = part:FindFirstChildOfClass("ClickDetector")
+        or part.Parent and part.Parent:FindFirstChildOfClass("ClickDetector")
+    if cd and fireclickdetector then
+        pcall(fireclickdetector, cd)
+        return
+    end
+    if firetouchinterest then
+        pcall(firetouchinterest, part, h, 0)
+        task.wait(0.05)
+        pcall(firetouchinterest, part, h, 1)
+    end
+end
+
+-- ---------- farmeo ----------
+task.spawn(function()
+    while task.wait(0.3) do
+        if not S.collect then continue end
+        local targets = collectParts()
+        if #targets == 0 then
+            jitter()
+            continue
+        end
+        local t = targets[1]
+        if t.dist > 9 then
+            walkTo(t.part.Position)
+        end
+        touch(t.part)
+        jitter()
+    end
+end)
+
+-- ---------- auto claim de UI ----------
+local function fireBtn(b)
+    local fired = false
+    for _, sig in ipairs({ "MouseButton1Click", "Activated", "MouseButton1Down" }) do
+        local ev = b[sig]
+        if ev then
+            if getconnections then
+                for _, c in ipairs(getconnections(ev)) do
+                    if c.Fire then
+                        pcall(c.Fire, c)
+                        fired = true
+                    end
+                end
+            end
+            if not fired and firesignal then
+                pcall(firesignal, ev)
+                fired = true
+            end
+        end
+    end
+    return fired
+end
+
+task.spawn(function()
+    while task.wait(2.5) do
+        if not S.claim then continue end
+        local pg = LP:FindFirstChild("PlayerGui")
+        if not pg then continue end
+        for _, g in ipairs(pg:GetDescendants()) do
+            if (g:IsA("TextButton") or g:IsA("ImageButton")) and g.Visible then
+                local label = (g.Text or "") .. " " .. g.Name
+                if matches(label) or label:lower():find("claim", 1, true)
+                    or label:lower():find("reward", 1, true) then
+                    local now = os.clock()
+                    if not S.cd[g] or now - S.cd[g] > 3 then
+                        if fireBtn(g) then S.cd[g] = now end
+                    end
+                end
+            end
+        end
+        jitter()
+    end
+end)
+
+-- ---------- ESP ----------
+task.spawn(function()
+    while task.wait(1) do
+        if not S.esp then
+            for p, h in pairs(S.hl) do
+                pcall(function() h:Destroy() end)
+                S.hl[p] = nil
+            end
+            continue
+        end
+        for _, t in ipairs(collectParts()) do
+            local p = t.part
+            if not S.hl[p] and p.Parent then
+                local h = Instance.new("Highlight")
+                h.FillColor = Color3.fromRGB(255, 170, 0)
+                h.FillTransparency = 0.55
+                h.OutlineColor = Color3.fromRGB(255, 255, 255)
+                h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                h.Parent = p
+                S.hl[p] = h
+            end
+        end
+        for p, h in pairs(S.hl) do
+            if not p.Parent then
+                pcall(function() h:Destroy() end)
+                S.hl[p] = nil
+            end
+        end
+    end
+end)
+
+-- ---------- anti-afk ----------
+table.insert(S.conns, LP.Idled:Connect(function()
+    if not S.antiAfk then return end
+    local vu = game:GetService("VirtualUser")
+    vu:CaptureController()
+    vu:ClickButton2(Vector2.new())
+end))
+
+-- ---------- UI ----------
+local Window = Rayfield:CreateWindow({
+    Name = "Adopt Me · Xmas 2026",
+    LoadingTitle = "Adopt Me Xmas 2026",
+    LoadingSub = "Farm sigiloso",
+    DisplayOrder = 1,
+    Focusable = true,
+    Draggable = true,
+    ConfigSettings = { SaveKey = true, AutoSave = true },
+})
+
+local FarmTab = Window:CreateTab("Farm", 4483362458)
+local EspTab = Window:CreateTab("ESP", 4483362458)
+local MiscTab = Window:CreateTab("Misc", 4483362458)
+local DiagTab = Window:CreateTab("Diagnóstico", 4483362458)
+
+FarmTab:CreateSection("Evento")
+
+FarmTab:CreateToggle({
+    Name = "Auto recolectar",
+    CurrentValue = false,
+    Flag = "auto_collect",
+    Callback = function(v) S.collect = v end,
+})
+
+FarmTab:CreateToggle({
+    Name = "Auto claim (diario / calendario)",
+    CurrentValue = false,
+    Flag = "auto_claim",
+    Callback = function(v) S.claim = v end,
+})
+
+FarmTab:CreateButton({
+    Name = "Ir al objeto más cercano",
+    Callback = function()
+        local t = collectParts()[1]
+        if t and hrp() then
+            hrp().CFrame = CFrame.new(t.part.Position + Vector3.new(0, 4, 0))
+        end
+    end,
+})
+
+FarmTab:CreateSection("Alcance")
+
+FarmTab:CreateSlider({
+    Name = "Radio de búsqueda",
+    Range = { 20, 400 },
+    Increment = 10,
+    Suffix = " studs",
+    CurrentValue = 140,
+    Flag = "radius",
+    Callback = function(v) S.radius = v end,
+})
+
+EspTab:CreateToggle({
+    Name = "Resaltar objetos del evento",
+    CurrentValue = false,
+    Flag = "esp",
+    Callback = function(v) S.esp = v end,
+})
+
+EspTab:CreateParagraph({
+    Title = "Nota",
+    Content = "El ESP usa Highlight, no Drawing: no parpadea ni se cae en Delta.",
+})
+
+MiscTab:CreateToggle({
+    Name = "Anti-AFK",
+    CurrentValue = true,
+    Flag = "antiafk",
+    Callback = function(v) S.antiAfk = v end,
+})
+
+MiscTab:CreateToggle({
+    Name = "Modo sigiloso (más lento, menos cantoso)",
+    CurrentValue = true,
+    Flag = "stealth",
+    Callback = function(v) S.stealth = v end,
+})
+
+MiscTab:CreateSlider({
+    Name = "WalkSpeed",
+    Range = { 16, 60 },
+    Increment = 1,
+    Suffix = " ws",
+    CurrentValue = 16,
+    Flag = "ws",
+    Callback = function(v)
+        local hu = hum()
+        if hu then hu.WalkSpeed = v end
+    end,
+})
+
+MiscTab:CreateButton({
+    Name = "Reiniciar personaje",
+    Callback = function()
+        local hu = hum()
+        if hu then hu.Health = 0 end
+    end,
+})
+
+MiscTab:CreateButton({
+    Name = "Descargar UI",
+    Callback = function() Rayfield:Destroy() end,
+})
+
+DiagTab:CreateParagraph({
+    Title = "Cómo encontrar los nombres del evento",
+    Content = "Activa 'Auto recolectar' y pulsa Escanear. Los nombres que aparezcan se añaden solos como patrón. Si el farmeo no engancha nada, el evento usa nombres que no están en la lista: escanea y ajusta.",
+})
+
+local ScanPara = DiagTab:CreateParagraph({ Title = "Resultado", Content = "Sin escanear." })
+
+DiagTab:CreateButton({
+    Name = "Escanear mapa (radio actual)",
+    Callback = function()
+        local counts, total = {}, 0
+        for _, d in ipairs(workspace:GetDescendants()) do
+            if d:IsA("BasePart") and d.Transparency < 1 then
+                local h = hrp()
+                if h and (d.Position - h.Position).Magnitude <= S.radius then
+                    counts[d.Name] = (counts[d.Name] or 0) + 1
+                    total += 1
+                end
+            end
+        end
+        local lines = {}
+        for n, c in pairs(counts) do
+            table.insert(lines, ("%s x%d"):format(n, c))
+        end
+        table.sort(lines)
+        ScanPara:Set({
+            Title = ("%d partes cercanas"):format(total),
+            Content = table.concat(lines, "\n", 1, math.min(#lines, 25)),
+        })
+    end,
+})
+
+DiagTab:CreateInput({
+    Name = "Añadir patrón",
+    CurrentValue = "",
+    PlaceholderText = "ej: reindeer",
+    RemoveTextAfterFocusLost = true,
+    Callback = function(text)
+        text = text:lower():gsub("%s+", "")
+        if #text < 3 then return end
+        for _, p in ipairs(S.patterns) do
+            if p == text then return end
+        end
+        table.insert(S.patterns, text)
+        Rayfield:Notify({ Title = "Patrón añadido", Content = text, Duration = 3 })
+    end,
+})
+
+DiagTab:CreateButton({
+    Name = "Copiar patrones al portapapeles",
+    Callback = function()
+        if setclipboard then
+            setclipboard(table.concat(S.patterns, ", "))
+            Rayfield:Notify({ Title = "Copiado", Content = "Patrones en el portapapeles", Duration = 3 })
+        end
+    end,
+})
+
+if game.PlaceId ~= 920587237 then
+    Rayfield:Notify({
+        Title = "No estás en Adopt Me",
+        Content = "PlaceId actual: " .. game.PlaceId,
+        Duration = 6,
+    })
+end
