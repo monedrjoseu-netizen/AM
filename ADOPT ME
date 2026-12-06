@@ -1,0 +1,2 @@
+getgenv().scriptkey="" -- get your key at zekehub.com
+loadstring(game:HttpGet("https://zekehub.com/scripts/AdoptMe/MassFarm.lua"))()
